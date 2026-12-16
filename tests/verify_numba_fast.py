@@ -59,6 +59,17 @@ sys.path.insert(0, ROOT)
 
 from deepdive.bd_simulator import bd_simulator  # noqa: E402
 
+FAILURES = []
+
+
+def check(name, ok, detail=""):
+    """Record one check; the script exits non-zero if any check fails."""
+    print("   %s %s%s" % ("OK  " if ok else "FAIL", name,
+                         ("  -- " + detail) if detail else ""))
+    if not ok:
+        FAILURES.append(name)
+    return ok
+
 
 def welch_p(x, y):
     from math import erf, sqrt
@@ -106,8 +117,8 @@ def check_determinism():
             kw["use_numba"] = (mode == "numba")
         a = bd_simulator(**kw).run_simulation()
         b = bd_simulator(**kw).run_simulation()
-        print("   mode=%-8s reproducible=%s  n_sp=%d"
-              % (mode, np.array_equal(a, b), a.shape[0]))
+        check("mode=%s is reproducible with the same seed" % mode,
+              np.array_equal(a, b), "n_sp=%d" % a.shape[0])
     print()
 
 
@@ -128,9 +139,9 @@ def check_stats():
             for j, nm in enumerate(names):
                 x, y = a[:, j], b[:, j]
                 p = welch_p(x, y)
-                flag = "" if p > 0.05 else "   <-- differs"
-                print("      %-16s %12.4f %12.4f %9.4f %8.3f%s"
-                      % (nm, x.mean(), y.mean(), y.mean() - x.mean(), p, flag))
+                check("vec=%s total_sp=%s %s: numpy and numba agree"
+                      % (vec, total_sp, nm), p > 0.05,
+                      "numpy=%.4f numba=%.4f  p=%.3f" % (x.mean(), y.mean(), p))
             print()
 
 
@@ -165,6 +176,13 @@ def main():
     check_determinism()
     check_stats()
     bench()
+    print()
+    if FAILURES:
+        print("FAILED: %d check(s) did not pass" % len(FAILURES))
+        for f in FAILURES:
+            print("  -", f)
+        return 1
+    print("PASSED: every check succeeded")
     return 0
 
 

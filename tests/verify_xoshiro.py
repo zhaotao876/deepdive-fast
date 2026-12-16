@@ -75,6 +75,18 @@ from deepdive.bd_simulator_numba import (  # noqa: E402
     _bd_step_kernel as _bd_step_kernel_xoshiro)
 
 
+FAILURES = []
+
+
+def check(name, ok, detail=""):
+    """Record one check; the script exits non-zero if any check fails."""
+    print("   %s %s%s" % ("OK  " if ok else "FAIL", name,
+                         ("  -- " + detail) if detail else ""))
+    if not ok:
+        FAILURES.append(name)
+    return ok
+
+
 def numba_stream(state, n):
     """Draw n doubles using the numba kernel's generator."""
     a, b, c, d = (int(state[0]), int(state[1]), int(state[2]), int(state[3]))
@@ -120,12 +132,14 @@ def main():
     st = make_state(12345)
     a, st_a = numba_jit_stream(st, 10000)
     b = numba_stream(st, 10000)
-    print("   identical over 10000 draws:", np.array_equal(a, b))
+    check("compiled numba and the pure-python fallback agree over 10000 draws",
+          np.array_equal(a, b))
 
     # 2. uniform on [0, 1)
     print("\n2) range")
-    print("   min=%.8f max=%.8f  all in [0,1)=%s"
-          % (a.min(), a.max(), bool((a >= 0).all() and (a < 1).all())))
+    check("all draws are in [0, 1)",
+          bool((a >= 0).all() and (a < 1).all()),
+          "min=%.8f max=%.8f" % (a.min(), a.max()))
 
     # 3. statistical quality
     print("\n3) statistical quality (2,000,000 draws)")
@@ -143,18 +157,19 @@ def main():
     exp_runs = 2.0 * n1 * n2 / len(s) + 1
     var_runs = (2.0 * n1 * n2 * (2.0 * n1 * n2 - len(s))) / (len(s) * len(s) * (len(s) - 1))
     z = (runs - exp_runs) / np.sqrt(var_runs)
-    print("   chi-square (10 bins, df=9) = %6.2f  (critical 16.92 at p=0.05)" % chi2)
-    print("   lag-1    autocorrelation   = %+.2e" % ac1)
-    print("   lag-1000 autocorrelation   = %+.2e" % ac1000)
-    print("   runs test z               = %+.2f  (|z| < 1.96 => random)" % z)
+    check("chi-square is below the 5% critical value", chi2 < 16.92,
+          "chi-square (10 bins, df=9) = %.2f  (critical 16.92)" % chi2)
+    check("lag-1 autocorrelation is ~0", abs(ac1) < 0.005, "%.2e" % ac1)
+    check("lag-1000 autocorrelation is ~0", abs(ac1000) < 0.005, "%.2e" % ac1000)
+    check("runs test is consistent with randomness", abs(z) < 1.96, "z = %+.2f" % z)
 
     # 4. different seeds -> different streams
     print("\n4) seed independence")
     s1, _ = numba_jit_stream(make_state(1), 1000)
     s2, _ = numba_jit_stream(make_state(2), 1000)
     s3, _ = numba_jit_stream(make_state(1), 1000)
-    print("   seed 1 vs seed 2 differ:", not np.array_equal(s1, s2))
-    print("   seed 1 vs seed 1 identical (reproducible):", np.array_equal(s1, s3))
+    check("seed 1 and seed 2 give different streams", not np.array_equal(s1, s2))
+    check("the same seed is reproducible", np.array_equal(s1, s3))
 
     # 5. the seed expansion: adjacent seeds must be well separated
     print("\n5) seed expansion (adjacent seeds must not overlap)")
@@ -162,8 +177,8 @@ def main():
     for seed in range(5):
         cur, _ = numba_jit_stream(make_state(seed), 100)
         if prev is not None:
-            same = np.array_equal(prev, cur)
-            print("   seed %d vs %d identical: %s" % (seed - 1, seed, same))
+            check("seed %d and %d give different streams" % (seed - 1, seed),
+                  not np.array_equal(prev, cur))
         prev = cur
 
     # 6. the kernel produces the expected classification counts
@@ -179,10 +194,24 @@ def main():
     expected_births = int((rr < l).sum())
     expected_dead = int(((rr > l) & (rr < l + m)).sum())
     expected_alive = n - expected_dead
-    print("   births:  kernel=%d  expected(from independent draws)=%d" % (n_births, expected_births))
-    print("   alive:   kernel=%d  expected=%d" % (n_alive, expected_alive))
-    print("   (the counts differ slightly because the kernel uses its own stream)")
+    # the kernel draws from its own stream, so the counts differ from an
+    # independent set of draws by sampling noise only: allow 5 binomial SDs
+    sd_births = np.sqrt(n * l * (1 - l))
+    sd_dead = np.sqrt(n * (m) * (1 - m))
+    check("birth count matches the rates", abs(n_births - expected_births) < 5 * sd_births,
+          "kernel=%d  independent draws=%d" % (n_births, expected_births))
+    check("surviving count matches the rates", abs(n_alive - expected_alive) < 5 * sd_dead,
+          "kernel=%d  independent draws=%d" % (n_alive, expected_alive))
+
+    print()
+    if FAILURES:
+        print("FAILED: %d check(s) did not pass" % len(FAILURES))
+        for f in FAILURES:
+            print("  -", f)
+    else:
+        print("PASSED: every check succeeded")
+    return 1 if FAILURES else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

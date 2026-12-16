@@ -1,0 +1,61 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    env:
+      # no display on the runners; the plots are never shown, only saved
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # Only the dependencies the verification scripts actually touch:
+      # tensorflow/keras are stubbed out by the scripts themselves, so they are
+      # deliberately not installed here (they are also by far the slowest).
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy>=2.0.2" "scipy>=1.8.1" "pandas>=1.4.3" \
+                      "matplotlib>=3.5.2" "seaborn>=0.11.2" \
+                      "scikit-learn>=1.6.1" "numba>=0.61.0"
+
+      - name: Show the versions
+        run: python -c "import numpy, scipy, pandas, matplotlib, seaborn, sklearn, numba; print('numpy', numpy.__version__); print('numba', numba.__version__)"
+
+      - name: Run the verification suite
+        run: python tests/run_all.py
+
+  # the slow statistical / benchmark scripts are not run on every push
+  slow:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy>=2.0.2" "scipy>=1.8.1" "pandas>=1.4.3" \
+                      "matplotlib>=3.5.2" "seaborn>=0.11.2" \
+                      "scikit-learn>=1.6.1" "numba>=0.61.0"
+      - name: Run the slow verification scripts
+        run: python tests/run_all.py verify_numba_fast.py bench_final.py
