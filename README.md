@@ -6,7 +6,7 @@
 
 If you use this code in a publication, please cite **both** this fork and the original paper:
 
-> Cooper RB, Flannery-Sutherland JT, Silvestro D. *DeepDive: estimating global biodiversity patterns through time using deep learning.* **Nature Communications 15**, 4199 (2024). [doi:10.1038/s41467-024-47410-4](https://doi.org/10.1038/s41467-024-47410-4)
+> Cooper RB, Flannery-Sutherland JT, Silvestro D. *DeepDive: estimating global biodiversity patterns through time using deep learning.* **Nature Communications 15**, 4199 (2024). [doi:10.1038/s41467-024-48434-7](https://doi.org/10.1038/s41467-024-48434-7)
 
 and this repository (GitHub renders a "Cite this repository" button from [`CITATION.cff`](CITATION.cff)):
 
@@ -54,7 +54,7 @@ With `use_numba = TRUE` the `(n_species × n_areas × n_time_bins)` fossil count
 2. **decide** the globally-dependent post-processing from those totals: which species `add_singletons()` turns into singletons, and the `target_n_occs` rescaling factor;
 3. **replay** the identical draws, apply the singleton rewrite and the in-place rescaling, and accumulate the reduced products that the rest of the pipeline consumes.
 
-Only a single chunk buffer of shape `(chunk, n_areas, n_time_bins)` ever exists. `run_simulation()` returns the reduced products in `sim['fossil_summary']` (with `sim['streamed_fossils']` set to `True`, and `sim['fossil_data']` holding that dict instead of the array); `extract_features_1D()` / `extract_features_2D()` read them directly.
+Only a single chunk buffer of shape `(chunk, n_areas, n_time_bins)` ever exists. `run_simulation()` returns the reduced products in `sim['fossil_data']` (a dict, with `sim['streamed_fossils']` set to `True`); `extract_features_1D()` / `extract_features_2D()` read them directly.
 
 Measured peak RSS with `tests/measure_memory.py` (10 areas, 40 bins):
 
@@ -81,6 +81,7 @@ Notes and limitations of the streaming path:
 * The occurrence-level long table (`genus` / `collection_no` / `stg`) is no longer built by default; it is only needed by an external SQS implementation and nothing inside this package consumes it (1.64× faster simulation, bit-for-bit identical numerical outputs). With `use_numba = TRUE` it is rejected with `NotImplementedError`, since the streamed counts do not exist as an array.
 * `config_runner` — the `Region` column of the empirical input CSV is cast to `str` before `np.unique()`, fixing a pandas dtype-inference `TypeError`.
 * The scaling of `target_n_occs` no longer zeroes out the fossil records.
+* `n_localities_w_fossils` — the streamed summary capped the expected number of localities with fossils at the per-area maximum fossil count of a single species (`out.max(axis=0)`) instead of the sum over species, as the dense path does with `np.einsum('sat -> at', fossils_per_area)`. The cap was therefore ~1 per area and time bin, which silently distorted the `n_localities` and `n_locs_area_*` features. Fixed, and covered by `tests/verify_memory_optimizations.py`.
 
 ---
 
@@ -175,18 +176,23 @@ The verification scripts live in [`tests/`](tests/):
 | Script | What it checks |
 |---|---|
 | `tests/verify_numba_modules.py` | the PRNG quality, the statistical equivalence of the numba paths, the reproducibility of the accelerated path |
+| `tests/verify_numba_fast.py` | the determinism of both paths, a Welch t-test over the summary statistics, and the wall-clock speed-up |
 | `tests/verify_step0.py`, `tests/verify_step0_e2e.py` | the memory refactor is **bit-for-bit identical** to the original |
 | `tests/verify_config_options.py` | the `use_numba` configuration option is parsed correctly |
 | `tests/verify_xoshiro.py` | the statistical quality of the xoshiro256\*\* generator |
-| `tests/verify_fast_stats.py` | a Welch t-test over 16 summary statistics, 40/60/200 replicates |
 | `tests/verify_memory_optimizations.py` | the memory optimisations are **bit-for-bit identical** to the original, and the streamed numba summary is internally consistent |
 | `tests/measure_memory.py`, `tests/attribute_memory.py` | the peak RSS of the fossil simulation, and where it goes |
-| `tests/bench_final.py`, `tests/verify_numba_fast.py` | wall-clock benchmarks |
+| `tests/bench_final.py` | a wall-clock benchmark |
+
+`tests/run_all.py` runs the whole suite and reports a single summary:
 
 ```bash
-python tests/verify_numba_modules.py
-python tests/verify_step0.py
+python tests/run_all.py                     # the quick suite
+python tests/run_all.py --all               # also the slow statistical / benchmark scripts
+python tests/run_all.py verify_xoshiro.py   # only the named scripts
 ```
+
+Every script exits with a non-zero status when a check fails, so the suite can be chained in CI (see [`.github/workflows/tests.yml`](.github/workflows/tests.yml)).
 
 ---
 

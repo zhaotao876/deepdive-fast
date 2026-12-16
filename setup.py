@@ -59,7 +59,7 @@ setuptools.setup(
     project_urls={
         "Source": "https://github.com/zhaotao876/deepdive-fast",
         "Upstream project": "https://github.com/DeepDive-project/deepdive",
-        "Paper": "https://doi.org/10.1038/s41467-024-47410-4",
+        "Paper": "https://doi.org/10.1038/s41467-024-48434-7",
     },
     packages=setuptools.find_packages(),
     classifiers=[
