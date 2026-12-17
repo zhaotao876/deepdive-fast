@@ -7,6 +7,8 @@ GNU LGPL v2.1 (see LICENSE and NOTICE).
 Modified 2026-12-08 by Tao Zhao: the target_n_occs rescaling is done in place
 instead of building three full size arrays at once (bit-for-bit identical
 results).
+Modified 2026-12-17 by Tao Zhao: the divisor of that rescaling is clamped to
+at least 1, so a simulation with zero fossils no longer divides by zero.
 
 This module is the numba implementation of the two hot spots of
 ``fossil_simulator``:
@@ -512,7 +514,14 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
 
     # ---- pass 2 (and, only if the rescaling is not the identity, pass 3) --
     if selected.size == 0:
-        n_final = total_raw
+        # [FIX 2026-12-17] n_final is the divisor of the target_n_occs
+        # rescaling (see _rescale_fossil_counts_inplace).  A simulation that
+        # drew no fossil at all gives n_final == 0, which produced a
+        # division by zero (NaN, "invalid value encountered in divide/cast")
+        # whenever the rescaling was applied.  The pure-numpy path already
+        # guards this with np.max([1, np.sum(fossils_per_area)]); clamp the
+        # same way here so both paths behave identically.
+        n_final = max(1, total_raw)
         m = target_scale(n_final)
         acc, n_occ_total, n_sampled = one_pass(
             replay_state, n_final, m if m != n_final else None)
@@ -521,7 +530,8 @@ def draw_fossils_fast(self, species_specific_rate, geo_table,
         acc, n_occ_total, n_sampled = one_pass(
             replay_state, total_raw, None, rewrites=rewrites, record=True)
         n_ones = sum(pos.size for pos in rewrites.values())
-        n_final = total_raw - int(np.sum(sp_total[selected])) + n_ones
+        # [FIX 2026-12-17] same clamp as above: never divide by zero.
+        n_final = max(1, total_raw - int(np.sum(sp_total[selected])) + n_ones)
         m = target_scale(n_final)
         if m != n_final:
             # the rescaling changes the counts, so the products must be
