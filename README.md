@@ -98,6 +98,20 @@ pip uninstall deepdive            # if the official package is present
 pip install git+https://github.com/zhaotao876/deepdive-fast@main
 ```
 
+The repository is also mirrored on Gitee:
+
+```bash
+pip install git+https://gitee.com/zhaotao876/deepdive-fast@main
+```
+
+To install a local clone instead (e.g. to work offline or on a modified checkout):
+
+```bash
+git clone https://gitee.com/zhaotao876/deepdive-fast
+cd deepdive-fast
+pip install .
+```
+
 `numba` is a regular dependency and is installed automatically. It is **required** for the default `use_numba = TRUE` path: if it is missing anyway (e.g. because it could not be built for your platform), constructing a simulator with `use_numba=True` raises `ImportError` instead of silently falling back. Use `use_numba = FALSE` for the pure-numpy path.
 
 Sanity check that you are running **this** fork and not the official package:
